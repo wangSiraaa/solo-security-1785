@@ -17,9 +17,20 @@ if not r['ok']:
 PY
 
 echo
+echo "== Typeset authorization demo =="
+python3 -m collab_editor typeset-demo --root /workspace/typeset-run >/workspace/typeset-run-cli.json
+python3 - <<'PY'
+import json
+r = json.load(open('/workspace/typeset-run-cli.json'))
+print(f"typeset demo ok={r['ok']} checks={r['check_count']}")
+if not r['ok']:
+    raise SystemExit(1)
+PY
+
+echo
 echo "== Separate-process CLI scenario =="
 bash examples/scenario.sh /workspace/cli-run
 
 echo
 echo "Privacy audit and all scenarios passed."
-echo "See /workspace/demo-run/DEMO-REPORT.md and /workspace/cli-run/audit.json"
+echo "See /workspace/demo-run/DEMO-REPORT.md, /workspace/typeset-run/TYPESET-REPORT.md and /workspace/cli-run/audit.json"

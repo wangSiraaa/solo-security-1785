@@ -29,7 +29,7 @@ bash ./demo.sh
 
 它会运行：
 
-1. 11 个单元测试；
+1. 24 个单元测试；
 2. 37 项内置端到端断言，生成在 `demo-run/`；
 3. 独立进程的 CLI 场景，生成在 `cli-run/`。
 
@@ -38,6 +38,13 @@ bash ./demo.sh
 ```bash
 python3 -m collab_editor demo --root ./demo-run
 cat ./demo-run/DEMO-REPORT.md
+```
+
+只运行印社排稿的内置场景（题面三例加连排/断段、版次、字典序并列、零删词校核）：
+
+```bash
+python3 -m collab_editor typeset-demo --root ./typeset-run
+cat ./typeset-run/TYPESET-REPORT.md
 ```
 
 只运行两条同文句的真实 CLI 流程：
@@ -193,14 +200,48 @@ museum.undo_mixed(result["internal_id"])
 
 公开编号只数公开变化；纯私有注不占用、不断开公开编号。
 
+## 儿童读本用词授权（印社排稿）
+
+第二套离线流程处理**整词取舍**：馆方给印社一份排稿工单，求解器在不改写、不加隔字词、不跨句锚借词的前提下，给出删词损失最低且满足全部合同的排法。
+
+工单（JSON）包含：
+
+- 有序句锚；每个锚可列多个版次，只有 `received: true` 的**公开实稿**可被采用，未收到的内部稿不参与；
+- 每词的非负删词损失 `loss`、整词强制保留 `force_keep` / 强制抽除 `force_drop`，以及锚级 `forced_keep_positions` / `forced_drop_positions`；
+- 合同禁排词组 `forbidden_phrases`（词的相邻序列）；
+- 跨锚接缝 `joins`：`run` 表示真正连排（禁排词组可跨过接缝），`segment` 表示真正断段（匹配器重置）。
+
+优化目标是总删词损失最低；损失并列时取**保留原位置序列字典序较小者**（即优先保住更靠前的原词位置）。无可行排法时返回停印工单 `status: infeasible`、`work_order: true`，不猜测成书。
+
+```bash
+python3 -m collab_editor typeset --job job.json --out proof.json
+python3 -m collab_editor verify-typeset --job job.json --proof proof.json
+# 或一次性跑内置的题面三场景与边界用例：
+python3 -m collab_editor typeset-demo --root ./typeset-run
+cat ./typeset-run/TYPESET-REPORT.md
+```
+
+样张可复核的内容：每个锚实际采用的版次与来源、逐词保留/抽除及抽除原因、分段后的成书、总损失、保留的原词位置，以及 `adjacency`——最终真正相邻的每一对原词（含锚内与连排跨锚；断段两侧不会出现）。`verify-typeset` 从成书重新推导全部约束并重算损失，**一字未改的零删词工单同样过校核**；被篡改的样张会被拦下。
+
+题面三场景（禁排「云 山」、必保云和灯、每词损失均为 1）的内置结果：
+
+| 场景 | 成书 | 损失 |
+| --- | --- | --- |
+| 公开稿 云/桥/山/灯，桥被抽 | `云 灯`（再抽山） | 2 |
+| 实稿把山换成舟 | `云 舟 灯` | 1（只抽桥） |
+| 山也被列为不可删 | 停印工单 | — |
+
+实现是 Aho–Corasick 词组匹配（失败链接传播禁排输出，断段重置）叠加 `(锚, 自动机状态)` 动态规划；部分解只在同状态、同版次、同 `(损失, 保留位置集合)` 时合并，不做会误伤字典序并列解的支配剪枝。`tests/test_typesetting.py` 含 120 组随机小工单对穷举枚举的性质校验。
+
 ## 主要模块
 
 - `collab_editor/document.py`：稳定锚点公开文档和 span 编辑。
 - `collab_editor/merge.py`：只依赖公开 base/local/remote 的三方合并。
 - `collab_editor/workspace.py`：目录存储、undo/redo、交付、包、确认、冲突和混合事务策略。
 - `collab_editor/privacy.py`：白名单导出与泄漏扫描。
-- `collab_editor/demo.py`：题目场景的可执行断言。
-- `tests/test_collab_editor.py`：回归测试。
+- `collab_editor/typesetting.py`：印社排稿的整词授权 DP、词组自动机与独立校核。
+- `collab_editor/demo.py` / `collab_editor/typeset_demo.py`：两套题面场景的可执行断言。
+- `tests/test_collab_editor.py` / `tests/test_typesetting.py`：回归测试。
 
 ## 非目标
 

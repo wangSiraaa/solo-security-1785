@@ -106,6 +106,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("demo", help="run the built-in end-to-end scenario")
     p.add_argument("--root", default="demo-run")
 
+    p = sub.add_parser(
+        "typeset",
+        help="solve a word-level typeset authorization job and write a proof sheet",
+    )
+    p.add_argument("--job", required=True, help="input print-shop job JSON")
+    p.add_argument("--out", help="proof sheet output path (defaults to stdout only)")
+
+    p = sub.add_parser(
+        "verify-typeset",
+        help="independently re-check a typeset proof sheet against its job"
+    )
+    p.add_argument("--job", required=True)
+    p.add_argument("--proof", required=True)
+
+    p = sub.add_parser("typeset-demo", help="run the word-authorization demo scenarios")
+    p.add_argument("--root", default="typeset-run")
+
     return parser
 
 
@@ -130,6 +147,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         report = run_demo(Path(args.root))
         _print_json(report)
         return 0 if report.get("ok") else 1
+
+    if args.command == "typeset-demo":
+        from .typeset_demo import run_typeset_demo
+
+        report = run_typeset_demo(Path(args.root))
+        _print_json(report)
+        return 0 if report.get("ok") else 1
+
+    if args.command == "typeset":
+        from .typesetting import solve_typeset
+
+        job = json.loads(Path(args.job).read_text(encoding="utf-8"))
+        proof = solve_typeset(job)
+        if args.out:
+            Path(args.out).write_text(safe_json_dumps(proof), encoding="utf-8")
+        _print_json(proof)
+        return 0 if proof.get("status") == "feasible" else 5
+
+    if args.command == "verify-typeset":
+        from .typesetting import verify_result
+
+        job = json.loads(Path(args.job).read_text(encoding="utf-8"))
+        proof = json.loads(Path(args.proof).read_text(encoding="utf-8"))
+        verdict = verify_result(job, proof)
+        _print_json(verdict)
+        return 0 if verdict["ok"] else 6
 
     if args.command == "audit":
         findings = scan_for_leaks(args.external, args.canary)
